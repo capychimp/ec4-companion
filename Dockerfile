@@ -9,18 +9,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# 1) Installer e-C4 Companion (FastAPI + Pydantic v2)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir psa-car-controller
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 2) Installer psa-car-controller i sit eget isolerede miljø (undgår Pydantic v1/v2-konflikt)
+RUN python3 -m venv /opt/psacc-venv \
+    && /opt/psacc-venv/bin/pip install --no-cache-dir psa-car-controller
 
 COPY backend ./backend
 COPY static ./static
 COPY start.sh ./start.sh
-RUN chmod +x ./start.sh
+
+RUN mkdir -p /app/data/psacc \
+    && chmod +x /app/start.sh \
+    && chmod -R 777 /app/data
 
 ENV EC4_MODE=demo
 ENV PSACC_URL=http://127.0.0.1:5000
-ENV PORT=8000
+ENV PORT=7860
 
-EXPOSE 8000
+EXPOSE 7860
 CMD ["./start.sh"]

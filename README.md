@@ -1,17 +1,22 @@
-# ë-C4 Companion – App til Citroën ë-C4
+---
+title: e-C4 Companion
+emoji: ⚡
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+---
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/capychimp/ec4-companion)
+# ë-C4 Companion – App til Citroën ë-C4
 
 En mobilvenlig web-app (PWA) med indbygget **MyCitroën / Stellantis**-forbindelse, live danske elpriser (**DK1/DK2**), smart ladeplanlægger, fjernstyring (forvarmning, opladning, dørlås, blinklys, horn) og kørebog.
 
-## Kom i gang på 2 minutter (uden terminal)
-1. Klik på den blå **"Deploy to Render"**-knap ovenfor.
-2. Log ind på Render med din GitHub-konto og klik **Apply** / **Deploy**.
-3. Vent ca. 2–3 minutter til Render viser din nye webadresse (f.eks. `https://ec4-companion-xxxx.onrender.com`).
-4. Åbn adressen på din telefon eller computer → gå til fanen **Forbindelse** → klik **Åbn MyCitroën-login direkte i appen**.
-5. Log ind med din MyCitroën e-mail, adgangskode, SMS-kode og 4-cifrede PIN.
-6. Vælg **Stellantis Cloud (via PSA Car Controller)**, klik **Hent VIN fra PSACC** og tryk **Gem indstillinger**.
+## Start helt gratis uden kreditkort (Hugging Face Spaces)
+1. Gå til [huggingface.co/new-space](https://huggingface.co/new-space) og log ind (gratis, intet kreditkort).
+2. Giv den et navn (f.eks. `ec4-companion`), vælg **Docker** → **Blank**, vælg **Private** (så kun du kan se din bil!) og tryk **Create Space**.
+3. Under **Settings** eller **Files** kan du forbinde til GitHub-repoet `https://github.com/capychimp/ec4-companion` – eller uploade filerne.
+4. Når appen starter, åbn fanen **Forbindelse** → klik **Åbn MyCitroën-login direkte i appen**.
 
 ## Tilføj som app på din telefon
-- **iPhone (Safari)**: Tryk på Del-ikonet (firkant med pil op) → **Føj til hjemmeskærm**.
-- **Android (Chrome)**: Tryk på menuen (`⋮`) → **Installer app** / **Føj til startskærm**.
+- **iPhone (Safari)**: Tryk på Del-ikonet → **Føj til hjemmeskærm**.
+- **Android (Chrome)**: Tryk på menuen (`⋮`) → **Installer app**.
