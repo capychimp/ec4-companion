@@ -271,8 +271,6 @@ async def _proxy_to_psacc(target_path: str, request: Request) -> Response:
         for k, v in resp_headers:
             kl = k.lower()
             if kl == "location":
-                if v.startswith("/") and not v.startswith("/psacc-login"):
-                    v = f"/psacc-login{v}"
                 out.headers["Location"] = v
             elif kl == "set-cookie":
                 out.headers.append("Set-Cookie", v)
@@ -300,6 +298,8 @@ async def _proxy_to_psacc(target_path: str, request: Request) -> Response:
 @app.api_route("/psacc-login", methods=["GET", "POST"])
 @app.api_route("/psacc-login/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def proxy_psacc_login(request: Request, path: str = "") -> Response:
+    if not path:
+        return Response(status_code=302, headers={"Location": "/config"})
     return await _proxy_to_psacc(path, request)
 
 
@@ -316,6 +316,11 @@ async def proxy_psacc_assets(path: str, request: Request) -> Response:
 @app.api_route("/config{path:path}", methods=["GET", "POST"])
 async def proxy_psacc_config(path: str, request: Request) -> Response:
     return await _proxy_to_psacc(f"config{path}", request)
+
+
+@app.api_route("/otp{path:path}", methods=["GET", "POST"])
+async def proxy_psacc_otp(path: str, request: Request) -> Response:
+    return await _proxy_to_psacc(f"otp{path}", request)
 
 
 # --- Static PWA files ---
