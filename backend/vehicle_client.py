@@ -135,6 +135,11 @@ class VehicleController:
             except (ValueError, TypeError):
                 lat = lon = None
 
+        odo_km = self._safe_int(odometer.get("mileage"), 0)
+        if odo_km == 0:
+            pos_props = last_pos.get("properties") or {}
+            odo_km = self._safe_int(pos_props.get("odometer"), 0)
+
         return {
             "mode": "psacc",
             "connected": True,
@@ -154,7 +159,7 @@ class VehicleController:
             "target_temp_c": 21,
             "cabin_temp_c": None,
             "locked": is_locked,
-            "odometer_km": self._safe_int(odometer.get("mileage"), 0),
+            "odometer_km": odo_km,
             "battery_12v_pct": (raw.get("battery") or {}).get("voltage"),
             "location": {
                 "lat": lat,
