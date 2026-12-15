@@ -113,7 +113,7 @@ class VehicleController:
         charging = electric.get("charging") or {}
         precond = (raw.get("preconditionning") or {}).get("air_conditioning") or {}
         doors = raw.get("doors_state") or {}
-        odometer = raw.get("odometer") or {}
+        odometer = raw.get("timed_odometer") or raw.get("odometer") or {}
         last_pos = raw.get("last_position") or {}
         coords = (last_pos.get("geometry") or {}).get("coordinates") or []
 
