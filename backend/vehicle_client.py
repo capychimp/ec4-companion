@@ -120,9 +120,35 @@ class VehicleController:
         soc = self._safe_int(electric.get("level"), 0)
         autonomy = self._safe_int(electric.get("autonomy"), 0)
         charging_status = str(charging.get("status") or "Disconnected")
-        plugged = bool(charging.get("plugged", charging_status != "Disconnected"))
-        rate_kmh = self._safe_int(charging.get("charging_rate"), 0)
-        est_kw = round(rate_kmh / 6.0, 1) if charging_status.lower() == "inprogress" else 0.0
+        charging_mode = str(charging.get("charging_mode") or "")
+        plugged = bool(charging.get("plugged", charging_status.lower() not in ("disconnected", "no")))
+        is_actively_charging = (
+            charging_status.lower() == "inprogress"
+            and plugged
+            and charging_mode.lower() != "no"
+        )
+        rate_kmh = self._safe_int(charging.get("charging_rate"), 0) if is_actively_charging else 0
+        est_kw = round(rate_kmh / 6.0, 1) if is_actively_charging and rate_kmh > 0 else 0.0
+        rem_min = self._parse_iso_duration_min(charging.get("remaining_time")) if is_actively_charging else 0
+
+        # Læs bilens egne gemte varmeplaner fra Stellantis (preconditionning.air_conditioning.programs)
+        car_programs = []
+        raw_programs = precond.get("programs") or []
+        if isinstance(raw_programs, list):
+            for idx, prog in enumerate(raw_programs):
+                if not isinstance(prog, dict):
+                    continue
+                slot = prog.get("slot") or prog.get("start") or ""
+                occ = prog.get("occurence") or prog.get("occurrence") or {}
+                days = occ.get("day") if isinstance(occ, dict) else []
+                car_programs.append(
+                    {
+                        "id": idx + 1,
+                        "enabled": bool(prog.get("enabled", False)),
+                        "start": str(slot),
+                        "days": days if isinstance(days, list) else [],
+                    }
+                )
 
         locked_states = doors.get("locked_states") or []
         is_locked = "Locked" in locked_states or (len(locked_states) > 0 and "Unlocked" not in locked_states)
@@ -140,6 +166,19 @@ class VehicleController:
             pos_props = last_pos.get("properties") or {}
             odo_km = self._safe_int(pos_props.get("odometer"), 0)
 
+        # Brug det nyeste tidsstempel fra bilen
+        timestamps = [
+            ts
+            for ts in (
+                raw.get("updated_at"),
+                electric.get("updated_at"),
+                odometer.get("created_at"),
+                last_pos.get("properties", {}).get("updated_at") if isinstance(last_pos.get("properties"), dict) else None,
+            )
+            if ts
+        ]
+        newest_ts = max(timestamps) if timestamps else datetime.now().isoformat(timespec="seconds")
+
         return {
             "mode": "psacc",
             "connected": True,
@@ -147,15 +186,17 @@ class VehicleController:
             "vin": settings.vin,
             "soc": soc,
             "range_km": autonomy,
-            "charging_status": charging_status,
+            "charging_status": "InProgress" if is_actively_charging else charging_status,
+            "charging_mode": charging_mode,
             "plugged": plugged,
             "charging_rate_kmh": rate_kmh,
             "charging_power_kw": est_kw,
-            "remaining_time_min": self._parse_iso_duration_min(charging.get("remaining_time")),
+            "remaining_time_min": rem_min,
             "charge_limit_pct": settings.target_soc_default,
             "delayed_charge_hour": settings.delayed_charge_hour,
             "delayed_charge_minute": settings.delayed_charge_minute,
             "preconditioning_active": str(precond.get("status", "")).lower() == "enabled",
+            "car_climate_programs": car_programs,
             "target_temp_c": 21,
             "cabin_temp_c": None,
             "locked": is_locked,
@@ -166,7 +207,7 @@ class VehicleController:
                 "lon": lon,
                 "label": f"{lat:.4f}, {lon:.4f}" if lat is not None and lon is not None else "Ukendt position",
             },
-            "updated_at": electric.get("updated_at") or datetime.now().isoformat(timespec="seconds"),
+            "updated_at": newest_ts,
             "wakeup_cooldown_remaining_sec": self._wakeup_remaining_cooldown(settings),
         }
 

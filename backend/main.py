@@ -117,6 +117,16 @@ async def get_status(from_cache: bool = True) -> dict[str, Any]:
     return await controller.get_status(settings, from_cache=from_cache)
 
 
+@app.get("/api/debug/raw")
+async def debug_raw() -> Any:
+    settings = load_settings()
+    if settings.mode != "psacc":
+        return {"mode": "demo"}
+    base = settings.psacc_url.rstrip("/")
+    url = f"{base}/get_vehicleinfo/{settings.vin}?from_cache=0"
+    return await asyncio.to_thread(controller._http_get_json_sync, url, 15)
+
+
 @app.post("/api/wakeup")
 async def wakeup() -> dict[str, Any]:
     settings = load_settings()

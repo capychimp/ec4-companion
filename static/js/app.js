@@ -151,6 +151,7 @@ function renderStatus(s) {
   if (s.error) {
     showToast(s.error);
   }
+  renderClimateSchedules();
 }
 
 async function refreshStatus(fromCache = true) {
@@ -183,7 +184,20 @@ async function refreshLog() {
 function renderClimateSchedules() {
   const container = $('climateSchedulesList');
   if (!container) return;
-  container.innerHTML = state.schedules.map((sc, idx) => `
+
+  const carProgs = state.status?.car_climate_programs || [];
+  const carProgsHtml = carProgs.length
+    ? `<div class="schedule-item" style="background:var(--accent-light);border-color:rgba(0,119,182,0.2);">
+        <div class="schedule-top"><strong>Bilens egne gemte varmeplaner (MyCitroën)</strong></div>
+        ${carProgs.map((p) => {
+          const daysTxt = (p.days || []).join(', ') || 'Alle dage';
+          const statusTxt = p.enabled ? 'Aktiv' : 'Slukket';
+          return `<div class="list-sub" style="color:var(--ink);">Program ${p.id}: <strong>${p.start || '--:--'}</strong> · ${daysTxt} · <span class="badge">${statusTxt}</span></div>`;
+        }).join('')}
+      </div>`
+    : '';
+
+  container.innerHTML = carProgsHtml + state.schedules.map((sc, idx) => `
     <div class="schedule-item" data-sched-idx="${idx}">
       <div class="schedule-top">
         <label class="checkbox-row">
