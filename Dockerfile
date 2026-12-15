@@ -14,8 +14,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 2) Installer psa-car-controller i sit eget isolerede miljø (undgår Pydantic v1/v2-konflikt)
+COPY patch_psacc.py ./patch_psacc.py
 RUN python3 -m venv /opt/psacc-venv \
-    && /opt/psacc-venv/bin/pip install --no-cache-dir psa-car-controller
+    && /opt/psacc-venv/bin/pip install --no-cache-dir psa-car-controller \
+    && python3 ./patch_psacc.py
 
 COPY backend ./backend
 COPY static ./static
