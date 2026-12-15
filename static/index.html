@@ -131,11 +131,25 @@
           </button>
         </div>
 
+        <!-- Planlagt forvarmning -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Programmere forvarmning (21°C)</h2>
+              <div class="card-subtitle">Starter automatisk på valgte dage og tidspunkter (dansk tid)</div>
+            </div>
+          </div>
+          <div id="climateSchedulesList"></div>
+          <button class="btn btn-dark btn-full" id="btnSaveClimateSchedules" style="margin-top:6px;">
+            Gem varmeplan
+          </button>
+        </article>
+
         <!-- Find bil (Blinklys & Horn) -->
         <article class="card">
           <div class="card-header">
             <h2 class="card-title">Find bilen på parkeringspladsen</h2>
-            <span class="card-subtitle">Stellantis Remote</span>
+            <span class="card-subtitle">Kræver Connect Plus / Remote Control</span>
           </div>
           <div class="utility-row">
             <button class="btn" id="btnLights">
@@ -202,14 +216,15 @@
             <div class="price-chart" id="priceChart" aria-label="Timepriser for strøm"></div>
           </div>
 
-          <button class="btn btn-primary btn-full" id="btnApplySmartPlan">
-            Send anbefalet ladeplan til bilen
-          </button>
+          <div class="utility-row">
+            <button class="btn" id="btnSaveLimitOnly">Gem ladegrænse</button>
+            <button class="btn btn-primary" id="btnApplySmartPlan">Send ladeplan til bilen</button>
+          </div>
         </article>
 
         <article class="card">
           <div class="card-header">
-            <h2 class="card-title">Manuel ladegrænse</h2>
+            <h2 class="card-title">Hurtig ladegrænse</h2>
             <span class="card-subtitle">Stop automatisk ved ønsket %</span>
           </div>
           <div class="utility-row">

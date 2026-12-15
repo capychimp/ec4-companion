@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import AppSettings, load_settings, save_settings
+from .config import AppSettings, ClimateSchedule, load_settings, save_settings
 from .database import (
     add_trip,
     get_trip_stats,
@@ -26,8 +28,10 @@ from .vehicle_client import controller
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+DK_TZ = ZoneInfo("Europe/Copenhagen")
+_LAST_FIRED_SCHEDULES: dict[str, str] = {}
 
-app = FastAPI(title="ë-C4 Companion", version="1.0.0")
+app = FastAPI(title="ë-C4 Companion", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -37,9 +41,36 @@ app.add_middleware(
 )
 
 
+async def _climate_scheduler_loop() -> None:
+    """Tjekker hvert 30. sekund om en programmeret forvarmning skal starte (dansk tid)."""
+    while True:
+        try:
+            now_dk = datetime.now(DK_TZ)
+            today_key = now_dk.strftime("%Y-%m-%d")
+            now_hhmm = now_dk.strftime("%H:%M")
+            weekday = now_dk.weekday()  # 0=Man .. 6=Søn
+            settings = load_settings()
+            for sched in settings.climate_schedules:
+                if not sched.enabled:
+                    continue
+                if weekday in sched.days and sched.time == now_hhmm:
+                    if _LAST_FIRED_SCHEDULES.get(sched.id) != today_key:
+                        _LAST_FIRED_SCHEDULES[sched.id] = today_key
+                        res = await controller.set_preconditioning(settings, True)
+                        log_command(
+                            f"Planlagt varme ({sched.label})",
+                            res.get("message", "Startet"),
+                            "ok" if res.get("ok") else "error",
+                        )
+        except Exception:
+            pass
+        await asyncio.sleep(30)
+
+
 @app.on_event("startup")
-def _on_startup() -> None:
+async def _on_startup() -> None:
     init_db()
+    asyncio.create_task(_climate_scheduler_loop())
 
 
 # --- Pydantic payloads ---
@@ -190,9 +221,47 @@ async def smart_charge_plan(payload: SmartPlanPayload) -> dict[str, Any]:
     )
 
 
+@app.get("/api/climate/schedules")
+async def get_climate_schedules() -> dict[str, Any]:
+    settings = load_settings()
+    return {"schedules": [s.model_dump() for s in settings.climate_schedules]}
+
+
+@app.put("/api/climate/schedules")
+async def update_climate_schedules(payload: list[ClimateSchedule]) -> dict[str, Any]:
+    settings = load_settings()
+    settings.climate_schedules = payload
+    save_settings(settings)
+    active_cnt = sum(1 for s in payload if s.enabled)
+    log_command("Varmeplan", f"Gemte {len(payload)} tidsplaner ({active_cnt} aktive)", "ok")
+    return {"ok": True, "schedules": [s.model_dump() for s in settings.climate_schedules]}
+
+
 @app.get("/api/trips")
 async def trips() -> dict[str, Any]:
+    settings = load_settings()
+    if settings.mode == "psacc":
+        try:
+            return await controller.get_psacc_trips_and_charges(settings)
+        except Exception as exc:
+            return {
+                "source": "psacc",
+                "error": str(exc),
+                "stats": {
+                    "trip_count": 0,
+                    "total_km": 0.0,
+                    "total_kwh": 0.0,
+                    "avg_consumption_kwh_100km": 0.0,
+                    "charged_kwh": 0.0,
+                    "total_charge_cost_dkk": 0.0,
+                    "avg_kwh_price_dkk": 0.0,
+                    "estimated_cost_per_km_dkk": 0.0,
+                },
+                "trips": [],
+                "charges": [],
+            }
     return {
+        "source": "demo",
         "stats": get_trip_stats(),
         "trips": list_trips(),
         "charges": list_charges(),

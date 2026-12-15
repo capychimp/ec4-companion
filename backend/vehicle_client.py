@@ -9,7 +9,7 @@ import urllib.request
 from datetime import datetime
 from typing import Any
 
-from .config import AppSettings
+from .config import AppSettings, save_settings
 
 
 class VehicleController:
@@ -20,7 +20,7 @@ class VehicleController:
         self._demo_state: dict[str, Any] = {
             "soc": 68,
             "range_km": 224,
-            "charging_status": "Stopped",  # InProgress | Stopped | Disconnected | Finished
+            "charging_status": "Stopped",
             "plugged": True,
             "charging_rate_kmh": 0,
             "charging_power_kw": 0.0,
@@ -48,12 +48,12 @@ class VehicleController:
         remaining = int(settings.wakeup_cooldown_sec - elapsed)
         return max(0, remaining)
 
-    def _http_get_json_sync(self, url: str) -> Any:
+    def _http_get_json_sync(self, url: str, timeout: int = 15) -> Any:
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "ec4-companion-app/1.0", "Accept": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
             try:
                 return json.loads(raw)
@@ -66,6 +66,15 @@ class VehicleController:
             return default
         try:
             return int(round(float(val)))
+        except (ValueError, TypeError):
+            return default
+
+    @staticmethod
+    def _safe_float(val: Any, default: float = 0.0) -> float:
+        if val is None or val == "":
+            return default
+        try:
+            return float(val)
         except (ValueError, TypeError):
             return default
 
@@ -84,6 +93,15 @@ class VehicleController:
             return 0
         days, hours, mins, secs = (int(x) if x else 0 for x in m.groups())
         return days * 1440 + hours * 60 + mins + (1 if secs >= 30 else 0)
+
+    @staticmethod
+    def _check_psacc_result(res: Any, action_label: str, hint: str = "") -> tuple[bool, str]:
+        if isinstance(res, dict) and res.get("error"):
+            return False, f"{action_label} fejlede: {res['error']}"
+        if res is False:
+            extra = f" ({hint})" if hint else ""
+            return False, f"Bilen udførte ikke {action_label.lower()}{extra}."
+        return True, ""
 
     def _parse_psacc_status(self, raw: dict[str, Any], settings: AppSettings) -> dict[str, Any]:
         """Normaliserer PSA Car Controller / Stellantis Connected Car v4 JSON til appens format."""
@@ -130,8 +148,8 @@ class VehicleController:
             "charging_power_kw": est_kw,
             "remaining_time_min": self._parse_iso_duration_min(charging.get("remaining_time")),
             "charge_limit_pct": settings.target_soc_default,
-            "delayed_charge_hour": 0,
-            "delayed_charge_minute": 0,
+            "delayed_charge_hour": settings.delayed_charge_hour,
+            "delayed_charge_minute": settings.delayed_charge_minute,
             "preconditioning_active": str(precond.get("status", "")).lower() == "enabled",
             "target_temp_c": 21,
             "cabin_temp_c": None,
@@ -149,7 +167,7 @@ class VehicleController:
 
     def _build_demo_status(self, settings: AppSettings) -> dict[str, Any]:
         s = self._demo_state
-        # Hvis ladning er i gang i demo, simulerer vi langsom stigning i SoC
+        s["charge_limit_pct"] = settings.target_soc_default
         if s["charging_status"] == "InProgress" and s["soc"] < s["charge_limit_pct"]:
             s["charging_power_kw"] = settings.charger_power_kw
             s["charging_rate_kmh"] = int(settings.charger_power_kw * 6.2)
@@ -184,7 +202,7 @@ class VehicleController:
             return {
                 "mode": "psacc",
                 "connected": False,
-                "error": f"Kunne ikke kontakte PSA Car Controller på {base}: {exc}",
+                "error": f"Kunne ikke hente bilstatus fra PSA Car Controller ({base}): {exc}",
                 "car_name": settings.car_name,
                 "vin": settings.vin,
                 "soc": 0,
@@ -208,8 +226,83 @@ class VehicleController:
         if settings.mode != "psacc":
             return {"vehicles": [{"vin": settings.vin, "label": "Citroën ë-C4 (Demo)"}]}
         base = settings.psacc_url.rstrip("/")
-        raw = await asyncio.to_thread(self._http_get_json_sync, f"{base}/vehicles")
+        raw = await asyncio.to_thread(self._http_get_json_sync, f"{base}/get_vehicles")
         return {"vehicles": raw}
+
+    async def get_psacc_trips_and_charges(self, settings: AppSettings) -> dict[str, Any]:
+        base = settings.psacc_url.rstrip("/")
+        raw_trips = await asyncio.to_thread(self._http_get_json_sync, f"{base}/vehicles/trips")
+        raw_charges = await asyncio.to_thread(self._http_get_json_sync, f"{base}/vehicles/chargings")
+
+        trips: list[dict[str, Any]] = []
+        if isinstance(raw_trips, list):
+            for idx, t in enumerate(reversed(raw_trips[-50:])):
+                dist = round(self._safe_float(t.get("distance"), 0.0), 1)
+                cons_kwh = round(self._safe_float(t.get("consumption"), 0.0), 2)
+                cons_100 = round(self._safe_float(t.get("consumption_km"), (cons_kwh / dist * 100) if dist > 0 else 0.0), 1)
+                trips.append(
+                    {
+                        "id": idx + 1,
+                        "started_at": str(t.get("start_at") or ""),
+                        "ended_at": str(t.get("end_at") or ""),
+                        "from_label": str(t.get("start_address") or "Start"),
+                        "to_label": str(t.get("end_address") or "Destination"),
+                        "distance_km": dist,
+                        "energy_kwh": cons_kwh,
+                        "consumption_kwh_100km": cons_100,
+                        "avg_speed_kmh": round(self._safe_float(t.get("speed_average"), 0.0), 1),
+                        "start_soc": self._safe_int(t.get("start_level"), 0),
+                        "end_soc": self._safe_int(t.get("end_level"), 0),
+                        "category": "Auto",
+                    }
+                )
+
+        charges: list[dict[str, Any]] = []
+        if isinstance(raw_charges, list):
+            for idx, c in enumerate(reversed(raw_charges[-30:])):
+                start_soc = self._safe_int(c.get("start_level"), 0)
+                end_soc = self._safe_int(c.get("end_level"), start_soc)
+                kwh = round(self._safe_float(c.get("kw"), max(0, end_soc - start_soc) / 100.0 * settings.battery_capacity_kwh), 1)
+                cost = round(self._safe_float(c.get("price"), 0.0), 2)
+                avg_p = round(cost / kwh, 2) if kwh > 0 and cost > 0 else 0.0
+                charges.append(
+                    {
+                        "id": idx + 1,
+                        "started_at": str(c.get("start_at") or ""),
+                        "ended_at": str(c.get("stop_at") or ""),
+                        "location": "Opladning (registreret)",
+                        "energy_kwh": kwh,
+                        "start_soc": start_soc,
+                        "end_soc": end_soc,
+                        "cost_dkk": cost,
+                        "avg_price_dkk_kwh": avg_p,
+                        "smart_charged": 0,
+                    }
+                )
+
+        total_km = round(sum(t["distance_km"] for t in trips), 1)
+        total_kwh = round(sum(t["energy_kwh"] for t in trips), 1)
+        avg_cons = round((total_kwh / total_km) * 100, 1) if total_km > 0 else 0.0
+        charged_kwh = round(sum(c["energy_kwh"] for c in charges), 1)
+        total_cost = round(sum(c["cost_dkk"] for c in charges), 2)
+        avg_price = round(total_cost / charged_kwh, 2) if charged_kwh > 0 else 0.0
+        cost_per_km = round((avg_cons / 100.0) * avg_price, 2) if avg_cons > 0 else 0.0
+
+        return {
+            "source": "psacc",
+            "stats": {
+                "trip_count": len(trips),
+                "total_km": total_km,
+                "total_kwh": total_kwh,
+                "avg_consumption_kwh_100km": avg_cons,
+                "charged_kwh": charged_kwh,
+                "total_charge_cost_dkk": total_cost,
+                "avg_kwh_price_dkk": avg_price,
+                "estimated_cost_per_km_dkk": cost_per_km,
+            },
+            "trips": trips,
+            "charges": charges,
+        }
 
     async def wakeup(self, settings: AppSettings) -> dict[str, Any]:
         rem = self._wakeup_remaining_cooldown(settings)
@@ -227,16 +320,20 @@ class VehicleController:
 
         base = settings.psacc_url.rstrip("/")
         url = f"{base}/wakeup/{urllib.parse.quote(settings.vin)}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
-        return {"ok": True, "message": "Wake-up sendt til bilen via PSA Car Controller."}
+        res = await asyncio.to_thread(self._http_get_json_sync, url)
+        ok, err = self._check_psacc_result(res, "Wake-up")
+        if not ok:
+            return {"ok": False, "message": err}
+        return {"ok": True, "message": "Wake-up sendt til bilen – status opdateres om få sekunder."}
 
     async def set_charge_now(self, settings: AppSettings, start: bool) -> dict[str, Any]:
         if settings.mode != "psacc":
             if start:
                 self._demo_state["plugged"] = True
                 self._demo_state["charging_status"] = "InProgress"
-                if self._demo_state["soc"] >= self._demo_state["charge_limit_pct"]:
-                    self._demo_state["charge_limit_pct"] = 100
+                if self._demo_state["soc"] >= settings.target_soc_default:
+                    settings.target_soc_default = 100
+                    save_settings(settings)
                 msg = "Opladning startet (11 kW AC)."
             else:
                 self._demo_state["charging_status"] = "Stopped"
@@ -247,8 +344,20 @@ class VehicleController:
         base = settings.psacc_url.rstrip("/")
         flag = 1 if start else 0
         url = f"{base}/charge_now/{urllib.parse.quote(settings.vin)}/{flag}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
-        return {"ok": True, "message": "Opladning startet." if start else "Opladning stoppet."}
+        res = await asyncio.to_thread(self._http_get_json_sync, url, 20)
+        ok, err = self._check_psacc_result(
+            res,
+            "Start opladning" if start else "Stop opladning",
+            "tjek at ladekablet er sat i og bilen har dækning",
+        )
+        if not ok:
+            return {"ok": False, "message": err}
+        return {
+            "ok": True,
+            "message": "Start opladning sendt til bilen (kan tage 15–30 sek. før status opdaterer)."
+            if start
+            else "Stop opladning sendt til bilen (kan tage 15–30 sek. før status opdaterer).",
+        }
 
     async def set_charge_control(
         self,
@@ -258,25 +367,49 @@ class VehicleController:
         minute: int | None = None,
     ) -> dict[str, Any]:
         percentage = max(50, min(100, percentage))
+        settings.target_soc_default = percentage
+        if hour is not None and minute is not None:
+            settings.delayed_charge_hour = hour
+            settings.delayed_charge_minute = minute
+        save_settings(settings)
+
         if settings.mode != "psacc":
             self._demo_state["charge_limit_pct"] = percentage
             if hour is not None and minute is not None:
                 self._demo_state["delayed_charge_hour"] = hour
                 self._demo_state["delayed_charge_minute"] = minute
-                msg = f"Ladeplan sat: stop ved {percentage}%, start kl. {hour:02d}:{minute:02d}."
+                msg = f"Ladeplan gemt: stop ved {percentage}%, start kl. {hour:02d}:{minute:02d}."
             else:
-                msg = f"Ladegrænse sat til {percentage}%."
+                msg = f"Ladegrænse gemt til {percentage}%."
             self._demo_state["updated_at"] = datetime.now().isoformat(timespec="seconds")
             return {"ok": True, "message": msg}
 
         base = settings.psacc_url.rstrip("/")
-        params = {"vin": settings.vin, "percentage": percentage}
+        messages: list[str] = []
+
+        # 1) Sæt ladegrænse (%) i PSACC
+        cc_params = {"vin": settings.vin, "percentage": percentage}
+        cc_url = f"{base}/charge_control?{urllib.parse.urlencode(cc_params)}"
+        cc_res = await asyncio.to_thread(self._http_get_json_sync, cc_url, 20)
+        ok_cc, err_cc = self._check_psacc_result(cc_res, "Ladegrænse")
+        if ok_cc:
+            messages.append(f"Ladegrænse sat til {percentage}%")
+        else:
+            messages.append(err_cc)
+
+        # 2) Hvis starttidspunkt er valgt, send forsinket start-tidspunkt direkte til bilen via /charge_hour
         if hour is not None and minute is not None:
-            params["hour"] = hour
-            params["minute"] = minute
-        url = f"{base}/charge_control?{urllib.parse.urlencode(params)}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
-        return {"ok": True, "message": f"Ladegrænse ({percentage}%) sendt til bilen."}
+            ch_params = {"vin": settings.vin, "hour": hour, "minute": minute}
+            ch_url = f"{base}/charge_hour?{urllib.parse.urlencode(ch_params)}"
+            ch_res = await asyncio.to_thread(self._http_get_json_sync, ch_url, 20)
+            ok_ch, err_ch = self._check_psacc_result(ch_res, "Forsinket ladestart")
+            if ok_ch:
+                messages.append(f"starttidspunkt kl. {hour:02d}:{minute:02d} sendt til bilen")
+            else:
+                messages.append(err_ch)
+            return {"ok": ok_cc and ok_ch, "message": " · ".join(messages)}
+
+        return {"ok": ok_cc, "message": " · ".join(messages)}
 
     async def set_preconditioning(self, settings: AppSettings, activate: bool) -> dict[str, Any]:
         if settings.mode != "psacc":
@@ -289,8 +422,20 @@ class VehicleController:
         base = settings.psacc_url.rstrip("/")
         flag = 1 if activate else 0
         url = f"{base}/preconditioning/{urllib.parse.quote(settings.vin)}/{flag}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
-        return {"ok": True, "message": "Forvarmning aktiveret." if activate else "Forvarmning stoppet."}
+        res = await asyncio.to_thread(self._http_get_json_sync, url, 20)
+        ok, err = self._check_psacc_result(
+            res,
+            "Forvarmning",
+            "kræver min. 50% batteri på ë-C4 (hvis ikke tilsluttet lader) samt låste døre",
+        )
+        if not ok:
+            return {"ok": False, "message": err}
+        return {
+            "ok": True,
+            "message": "Forvarmning sendt til bilen (21°C – kan tage 15–30 sek. før status skifter)."
+            if activate
+            else "Stop forvarmning sendt til bilen.",
+        }
 
     async def set_lock(self, settings: AppSettings, lock: bool) -> dict[str, Any]:
         if settings.mode != "psacc":
@@ -301,15 +446,21 @@ class VehicleController:
         base = settings.psacc_url.rstrip("/")
         flag = 1 if lock else 0
         url = f"{base}/lock_door/{urllib.parse.quote(settings.vin)}/{flag}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
-        return {"ok": True, "message": "Låsekommando sendt." if lock else "Oplåsningskommando sendt."}
+        res = await asyncio.to_thread(self._http_get_json_sync, url, 20)
+        ok, err = self._check_psacc_result(res, "Dørlås", "kræver aktivt Connect Plus / Remote Control")
+        if not ok:
+            return {"ok": False, "message": err}
+        return {"ok": True, "message": "Låsekommando sendt til bilen." if lock else "Oplåsningskommando sendt."}
 
     async def trigger_horn(self, settings: AppSettings, count: int = 2) -> dict[str, Any]:
         if settings.mode != "psacc":
             return {"ok": True, "message": f"Horn aktiveret ({count} korte dyt) i Demo-tilstand."}
         base = settings.psacc_url.rstrip("/")
         url = f"{base}/horn/{urllib.parse.quote(settings.vin)}/{count}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
+        res = await asyncio.to_thread(self._http_get_json_sync, url, 20)
+        ok, err = self._check_psacc_result(res, "Horn", "kræver aktivt Connect Plus / Remote Control abonnement")
+        if not ok:
+            return {"ok": False, "message": err}
         return {"ok": True, "message": "Horn-kommando sendt til bilen."}
 
     async def trigger_lights(self, settings: AppSettings, duration: int = 10) -> dict[str, Any]:
@@ -317,7 +468,10 @@ class VehicleController:
             return {"ok": True, "message": f"Blinklys aktiveret i {duration} sek. i Demo-tilstand."}
         base = settings.psacc_url.rstrip("/")
         url = f"{base}/lights/{urllib.parse.quote(settings.vin)}/{duration}"
-        await asyncio.to_thread(self._http_get_json_sync, url)
+        res = await asyncio.to_thread(self._http_get_json_sync, url, 20)
+        ok, err = self._check_psacc_result(res, "Blinklys", "kræver aktivt Connect Plus / Remote Control abonnement")
+        if not ok:
+            return {"ok": False, "message": err}
         return {"ok": True, "message": "Blinklys-kommando sendt til bilen."}
 
 

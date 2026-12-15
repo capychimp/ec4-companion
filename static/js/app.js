@@ -4,8 +4,10 @@ const state = {
   prices: null,
   plan: null,
   tripsData: null,
+  schedules: [],
 };
 
+const DAY_LABELS = ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn'];
 const $ = (id) => document.getElementById(id);
 
 function showToast(msg) {
@@ -13,7 +15,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.remove('show'), 3200);
+  showToast._timer = setTimeout(() => el.classList.remove('show'), 4200);
 }
 
 async function api(path, options = {}) {
@@ -94,18 +96,24 @@ function renderStatus(s) {
   fill.style.width = `${Math.max(0, Math.min(100, s.soc || 0))}%`;
   const isCharging = String(s.charging_status).toLowerCase() === 'inprogress';
   fill.classList.toggle('charging', isCharging);
-  $('batteryLimitMarker').style.left = `${s.charge_limit_pct || 80}%`;
+  const limitPct = s.charge_limit_pct || 80;
+  $('batteryLimitMarker').style.left = `${limitPct}%`;
 
   const chargeChip = $('heroChargeChip');
   chargeChip.classList.toggle('charging', isCharging);
   if (isCharging) {
-    chargeChip.textContent = `Lader · ${s.charging_power_kw} kW`;
-    $('chargeDetailLabel').textContent = `${s.remaining_time_min} min til ${s.charge_limit_pct}%`;
+    const kwTxt = s.charging_power_kw > 0 ? `${s.charging_power_kw} kW` : 'AC';
+    chargeChip.textContent = `Lader · ${kwTxt}`;
+    $('chargeDetailLabel').textContent = s.remaining_time_min > 0
+      ? `${s.remaining_time_min} min tilbage · grænse ${limitPct}%`
+      : `Lader mod ${limitPct}%`;
   } else if (s.plugged) {
-    chargeChip.textContent = `Tilsluttet · Grænse ${s.charge_limit_pct}%`;
-    $('chargeDetailLabel').textContent = 'Estimeret rækkevidde';
+    chargeChip.textContent = `Tilsluttet · Grænse ${limitPct}%`;
+    $('chargeDetailLabel').textContent = s.delayed_charge_hour != null
+      ? `Planlagt start kl. ${String(s.delayed_charge_hour).padStart(2, '0')}:${String(s.delayed_charge_minute || 0).padStart(2, '0')}`
+      : 'Estimeret rækkevidde';
   } else {
-    chargeChip.textContent = 'Kabel frakoblet';
+    chargeChip.textContent = `Kabel frakoblet · Grænse ${limitPct}%`;
     $('chargeDetailLabel').textContent = 'Estimeret rækkevidde';
   }
 
@@ -118,13 +126,17 @@ function renderStatus(s) {
   btnClimate.classList.toggle('active-heat', !!s.preconditioning_active);
   $('climateState').textContent = s.preconditioning_active
     ? `Aktiv · varmer til ${s.target_temp_c || 21}°C`
-    : `Slukket · mål ${s.target_temp_c || 21}°C`;
+    : `Slukket · tryk for start (21°C)`;
 
   const btnCharge = $('btnChargeToggle');
   btnCharge.classList.toggle('active-charge', isCharging);
-  $('chargeState').textContent = isCharging
-    ? `Lader (${s.charging_power_kw} kW)`
-    : s.plugged ? 'Klar · tryk for start' : 'Intet kabel';
+  if (isCharging) {
+    $('chargeState').textContent = `Lader · tryk for stop`;
+  } else if (s.plugged) {
+    $('chargeState').textContent = `Sat på pause · tryk for start`;
+  } else {
+    $('chargeState').textContent = `Intet kabel tilsluttet`;
+  }
 
   const btnLock = $('btnLockToggle');
   btnLock.classList.toggle('active-lock', !!s.locked);
@@ -161,12 +173,75 @@ async function refreshLog() {
   `).join('');
 }
 
+// --- Climate Schedules ---
+function renderClimateSchedules() {
+  const container = $('climateSchedulesList');
+  if (!container) return;
+  container.innerHTML = state.schedules.map((sc, idx) => `
+    <div class="schedule-item" data-sched-idx="${idx}">
+      <div class="schedule-top">
+        <label class="checkbox-row">
+          <input type="checkbox" class="sched-enabled" ${sc.enabled ? 'checked' : ''} />
+          <strong>${sc.label}</strong>
+        </label>
+        <input type="time" class="sched-time" value="${sc.time}" style="height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--border-strong);" />
+      </div>
+      <div class="schedule-days">
+        ${DAY_LABELS.map((lbl, dIdx) => `
+          <button type="button" class="day-pill ${sc.days.includes(dIdx) ? 'active' : ''}" data-day="${dIdx}">${lbl}</button>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('.schedule-item').forEach((row) => {
+    const idx = Number(row.dataset.schedIdx);
+    row.querySelector('.sched-enabled').addEventListener('change', (e) => {
+      state.schedules[idx].enabled = e.target.checked;
+    });
+    row.querySelector('.sched-time').addEventListener('change', (e) => {
+      state.schedules[idx].time = e.target.value || '07:00';
+    });
+    row.querySelectorAll('.day-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = Number(btn.dataset.day);
+        const days = new Set(state.schedules[idx].days);
+        if (days.has(d)) days.delete(d); else days.add(d);
+        state.schedules[idx].days = Array.from(days).sort();
+        btn.classList.toggle('active', days.has(d));
+      });
+    });
+  });
+}
+
+async function loadClimateSchedules() {
+  try {
+    const data = await api('/api/climate/schedules');
+    state.schedules = data.schedules || [];
+    renderClimateSchedules();
+  } catch (_) {}
+}
+
+$('btnSaveClimateSchedules').addEventListener('click', async () => {
+  try {
+    await api('/api/climate/schedules', {
+      method: 'PUT',
+      body: JSON.stringify(state.schedules),
+    });
+    showToast('Varmeplan gemt (kører automatisk på valgte tidspunkter).');
+    await refreshLog();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
 // --- Remote Actions ---
 $('btnWakeup').addEventListener('click', async () => {
   try {
     const res = await api('/api/wakeup', { method: 'POST' });
     showToast(res.message);
-    await Promise.all([refreshStatus(), refreshLog()]);
+    await refreshLog();
+    setTimeout(refreshStatus, 4000);
   } catch (err) {
     showToast(err.message);
   }
@@ -180,7 +255,16 @@ $('btnClimate').addEventListener('click', async () => {
       body: JSON.stringify({ active }),
     });
     showToast(res.message);
-    await Promise.all([refreshStatus(), refreshLog()]);
+    if (res.ok && state.status) {
+      state.status.preconditioning_active = active;
+      renderStatus(state.status);
+    }
+    await refreshLog();
+    if (state.status?.mode === 'psacc') {
+      setTimeout(refreshStatus, 10000);
+    } else {
+      await refreshStatus();
+    }
   } catch (err) {
     showToast(err.message);
   }
@@ -188,13 +272,27 @@ $('btnClimate').addEventListener('click', async () => {
 
 $('btnChargeToggle').addEventListener('click', async () => {
   const isCharging = String(state.status?.charging_status).toLowerCase() === 'inprogress';
+  if (!isCharging && !state.status?.plugged && state.status?.mode === 'psacc') {
+    showToast('Sæt ladekablet i bilen først for at starte opladning.');
+    return;
+  }
+  const nextStart = !isCharging;
   try {
     const res = await api('/api/charge/now', {
       method: 'POST',
-      body: JSON.stringify({ active: !isCharging }),
+      body: JSON.stringify({ active: nextStart }),
     });
     showToast(res.message);
-    await Promise.all([refreshStatus(), refreshLog()]);
+    if (res.ok && state.status) {
+      state.status.charging_status = nextStart ? 'InProgress' : 'Stopped';
+      renderStatus(state.status);
+    }
+    await refreshLog();
+    if (state.status?.mode === 'psacc') {
+      setTimeout(refreshStatus, 10000);
+    } else {
+      await refreshStatus();
+    }
   } catch (err) {
     showToast(err.message);
   }
@@ -208,7 +306,11 @@ $('btnLockToggle').addEventListener('click', async () => {
       body: JSON.stringify({ active: nextLock }),
     });
     showToast(res.message);
-    await Promise.all([refreshStatus(), refreshLog()]);
+    if (res.ok && state.status) {
+      state.status.locked = nextLock;
+      renderStatus(state.status);
+    }
+    await refreshLog();
   } catch (err) {
     showToast(err.message);
   }
@@ -318,20 +420,34 @@ $('targetSocSlider').addEventListener('input', () => {
 $('targetSocSlider').addEventListener('change', computePlan);
 $('departureTimeInput').addEventListener('change', computePlan);
 
+async function saveChargeControl(percentage, hour = null, minute = null) {
+  const payload = { percentage };
+  if (hour != null && minute != null) {
+    payload.hour = hour;
+    payload.minute = minute;
+  }
+  const res = await api('/api/charge/control', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  showToast(res.message);
+  await Promise.all([refreshStatus(), refreshLog(), computePlan()]);
+}
+
+$('btnSaveLimitOnly').addEventListener('click', async () => {
+  try {
+    await saveChargeControl(Number($('targetSocSlider').value));
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
 $('btnApplySmartPlan').addEventListener('click', async () => {
   const targetSoc = Number($('targetSocSlider').value);
-  const payload = { percentage: targetSoc };
-  if (state.plan?.recommended_start_hour != null) {
-    payload.hour = state.plan.recommended_start_hour;
-    payload.minute = state.plan.recommended_start_minute || 0;
-  }
+  const h = state.plan?.recommended_start_hour ?? null;
+  const m = state.plan?.recommended_start_minute ?? 0;
   try {
-    const res = await api('/api/charge/control', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    showToast(res.message);
-    await Promise.all([refreshStatus(), refreshLog()]);
+    await saveChargeControl(targetSoc, h, h != null ? m : null);
   } catch (err) {
     showToast(err.message);
   }
@@ -343,12 +459,7 @@ document.querySelectorAll('[data-quick-limit]').forEach((btn) => {
     $('targetSocSlider').value = pct;
     $('targetSocLabel').textContent = `${pct}%`;
     try {
-      const res = await api('/api/charge/control', {
-        method: 'POST',
-        body: JSON.stringify({ percentage: pct }),
-      });
-      showToast(res.message);
-      await Promise.all([refreshStatus(), refreshLog(), computePlan()]);
+      await saveChargeControl(pct);
     } catch (err) {
       showToast(err.message);
     }
@@ -366,31 +477,47 @@ async function loadTrips() {
   $('kpiAvgPrice').textContent = `${st.avg_kwh_price_dkk.toFixed(2)} kr`;
   $('kpiCostKm').textContent = `${st.estimated_cost_per_km_dkk.toFixed(2)} kr`;
 
-  $('tripsList').innerHTML = (data.trips || []).map((t) => `
-    <div class="list-row">
-      <div class="list-main">
-        <span class="list-title">${t.from_label} → ${t.to_label}</span>
-        <span class="list-sub">${formatDateShort(t.started_at)} · <span class="badge">${t.category}</span></span>
+  const trips = data.trips || [];
+  if (!trips.length) {
+    $('tripsList').innerHTML = `
+      <div class="list-sub" style="padding:10px 0;line-height:1.6;">
+        Ingen optagede køreture endnu. Citroën sender desværre ikke gamle ture bagud i tid – appen registrerer automatisk alle dine nye ture herfra, efterhånden som du kører.
+      </div>`;
+  } else {
+    $('tripsList').innerHTML = trips.map((t) => `
+      <div class="list-row">
+        <div class="list-main">
+          <span class="list-title">${t.from_label} → ${t.to_label}</span>
+          <span class="list-sub">${formatDateShort(t.started_at)} · <span class="badge">${t.category}</span></span>
+        </div>
+        <div class="list-right">
+          <div class="list-title tabular">${t.distance_km.toFixed(1)} km</div>
+          <div class="list-sub tabular">${t.consumption_kwh_100km} kWh/100 km</div>
+        </div>
       </div>
-      <div class="list-right">
-        <div class="list-title tabular">${t.distance_km.toFixed(1)} km</div>
-        <div class="list-sub tabular">${t.consumption_kwh_100km} kWh/100 km</div>
-      </div>
-    </div>
-  `).join('');
+    `).join('');
+  }
 
-  $('chargesList').innerHTML = (data.charges || []).map((c) => `
-    <div class="list-row">
-      <div class="list-main">
-        <span class="list-title">${c.location}</span>
-        <span class="list-sub">${formatDateShort(c.started_at)} · ${c.start_soc}% → ${c.end_soc}% ${c.smart_charged ? '<span class="badge smart">Smart</span>' : ''}</span>
+  const charges = data.charges || [];
+  if (!charges.length) {
+    $('chargesList').innerHTML = `
+      <div class="list-sub" style="padding:10px 0;">
+        Ingen optagede opladninger endnu. Nye opladninger vises automatisk her.
+      </div>`;
+  } else {
+    $('chargesList').innerHTML = charges.map((c) => `
+      <div class="list-row">
+        <div class="list-main">
+          <span class="list-title">${c.location}</span>
+          <span class="list-sub">${formatDateShort(c.started_at)} · ${c.start_soc}% → ${c.end_soc}% ${c.smart_charged ? '<span class="badge smart">Smart</span>' : ''}</span>
+        </div>
+        <div class="list-right">
+          <div class="list-title tabular">${c.cost_dkk.toFixed(2)} kr</div>
+          <div class="list-sub tabular">+${c.energy_kwh.toFixed(1)} kWh (${c.avg_price_dkk_kwh.toFixed(2)} kr)</div>
+        </div>
       </div>
-      <div class="list-right">
-        <div class="list-title tabular">${c.cost_dkk.toFixed(2)} kr</div>
-        <div class="list-sub tabular">+${c.energy_kwh.toFixed(1)} kWh (${c.avg_price_dkk_kwh.toFixed(2)} kr)</div>
-      </div>
-    </div>
-  `).join('');
+    `).join('');
+  }
 }
 
 document.querySelectorAll('[data-log-view]').forEach((btn) => {
@@ -452,7 +579,7 @@ $('settingsForm').addEventListener('submit', async (e) => {
     ...(state.settings || {}),
     mode: $('setMode').value,
     car_name: $('setCarName').value.trim() || 'Min Citroën ë-C4',
-    psacc_url: $('setPsaccUrl').value.trim() || 'http://localhost:5000',
+    psacc_url: $('setPsaccUrl').value.trim() || 'http://127.0.0.1:5000',
     vin: $('setVin').value.trim(),
     price_area: $('setPriceArea').value,
     charger_power_kw: Number($('setChargerPower').value) || 11.0,
@@ -485,7 +612,7 @@ $('btnDiscoverVin').addEventListener('click', async () => {
         return;
       }
     }
-    showToast('Ingen biler fundet – tjek at PSA Car Controller kører.');
+    showToast('Ingen biler fundet – tjek at du er logget ind i MyCitroën.');
   } catch (err) {
     showToast(err.message);
   }
@@ -497,7 +624,7 @@ async function init() {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
   await loadSettings();
-  await Promise.all([refreshStatus(), refreshLog(), loadPricesAndPlan()]);
+  await Promise.all([refreshStatus(), refreshLog(), loadPricesAndPlan(), loadClimateSchedules()]);
 }
 
 init();
