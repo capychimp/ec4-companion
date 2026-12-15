@@ -13,13 +13,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 2) Installer psa-car-controller i sit eget isolerede miljø + headless Chromium til automatisk MyCitroën-login
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+# 2) Installer psa-car-controller i sit eget isolerede miljø (uden tung Chromium, så Render Free 512 MB RAM ikke genstarter)
 COPY patch_psacc.py ./patch_psacc.py
 RUN python3 -m venv /opt/psacc-venv \
     && /opt/psacc-venv/bin/pip install --no-cache-dir psa-car-controller \
-    && /opt/psacc-venv/bin/playwright install --with-deps --only-shell chromium \
-    && chmod -R a+rx /opt/ms-playwright \
     && python3 ./patch_psacc.py
 
 COPY backend ./backend

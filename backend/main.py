@@ -258,7 +258,7 @@ async def _proxy_to_psacc(target_path: str, request: Request) -> Response:
             method=request.method,
         )
         try:
-            with _PROXY_OPENER.open(req, timeout=25) as resp:
+            with _PROXY_OPENER.open(req, timeout=180) as resp:
                 resp_headers = list(resp.headers.items())
                 return resp.status, resp.read(), resp.headers.get("Content-Type", "text/html"), resp_headers
         except urllib.error.HTTPError as err:
@@ -330,6 +330,11 @@ async def manifest() -> FileResponse:
 @app.get("/sw.js")
 async def service_worker() -> FileResponse:
     return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+
+
+@app.head("/")
+async def index_head() -> Response:
+    return Response(status_code=200)
 
 
 @app.get("/")
