@@ -231,42 +231,91 @@ async def discover_psacc_vehicles() -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"Kunne ikke hente biler fra PSA Car Controller: {exc}")
 
 
-@app.api_route("/psacc-login/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
-async def proxy_psacc_login(path: str, request: Request) -> Response:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_PROXY_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+async def _proxy_to_psacc(target_path: str, request: Request) -> Response:
     settings = load_settings()
     base = settings.psacc_url.rstrip("/")
     query = f"?{request.url.query}" if request.url.query else ""
-    target = f"{base}/{path}{query}"
+    target = f"{base}/{target_path.lstrip('/')}{query}"
     body = await request.body()
 
-    def _forward() -> tuple[int, bytes, str]:
+    def _forward() -> tuple[int, bytes, str, list[tuple[str, str]]]:
         headers = {}
-        if "content-type" in request.headers:
-            headers["Content-Type"] = request.headers["content-type"]
+        for h_name in ("content-type", "cookie", "accept", "x-requested-with"):
+            if h_name in request.headers:
+                headers[h_name] = request.headers[h_name]
         req = urllib.request.Request(
             target,
-            data=body if request.method in ("POST", "PUT") else None,
+            data=body if request.method in ("POST", "PUT", "PATCH") else None,
             headers=headers,
             method=request.method,
         )
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return resp.status, resp.read(), resp.headers.get("Content-Type", "text/html")
+            with _PROXY_OPENER.open(req, timeout=25) as resp:
+                resp_headers = list(resp.headers.items())
+                return resp.status, resp.read(), resp.headers.get("Content-Type", "text/html"), resp_headers
         except urllib.error.HTTPError as err:
-            return err.code, err.read(), err.headers.get("Content-Type", "text/html")
+            resp_headers = list(err.headers.items()) if err.headers else []
+            return err.code, err.read(), err.headers.get("Content-Type", "text/html") if err.headers else "text/html", resp_headers
 
     try:
-        status_code, content, content_type = await asyncio.to_thread(_forward)
-        return Response(content=content, status_code=status_code, media_type=content_type.split(";")[0])
+        status_code, content, content_type, resp_headers = await asyncio.to_thread(_forward)
+        out = Response(content=content, status_code=status_code, media_type=content_type.split(";")[0])
+        for k, v in resp_headers:
+            kl = k.lower()
+            if kl == "location":
+                if v.startswith("/") and not v.startswith("/psacc-login"):
+                    v = f"/psacc-login{v}"
+                out.headers["Location"] = v
+            elif kl == "set-cookie":
+                out.headers.append("Set-Cookie", v)
+        return out
     except Exception as exc:
+        log_tail = ""
+        log_file = Path("/app/data/psacc/psacc.log")
+        if log_file.exists():
+            try:
+                log_tail = "\n".join(log_file.read_text(encoding="utf-8", errors="ignore").splitlines()[-25:])
+            except Exception:
+                pass
         html = (
-            "<html><body style='font-family:sans-serif;padding:32px;max-width:540px;margin:auto;'>"
-            "<h2>MyCitroën-forbindelsen er ikke startet endnu</h2>"
-            f"<p>Kunne ikke kontakte den indbyggede PSA Car Controller ({exc}).</p>"
-            "<p>Når appen er udrullet via Render/Docker, kører MyCitroën-login automatisk her.</p>"
-            "</body></html>"
+            "<html><head><meta charset='utf-8'><meta http-equiv='refresh' content='4'></head>"
+            "<body style='font-family:sans-serif;padding:32px;max-width:620px;margin:auto;color:#0f172a;'>"
+            "<h2>Starter MyCitroën-login...</h2>"
+            "<p>PSA Car Controller starter op i baggrunden (siden genindlæser automatisk om 4 sekunder).</p>"
+            f"<p style='color:#64748b;font-size:13px;'>Detalje: {exc}</p>"
+            + (f"<pre style='background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;overflow:auto;font-size:12px;'>{log_tail}</pre>" if log_tail else "")
+            + "</body></html>"
         )
         return Response(content=html, status_code=503, media_type="text/html")
+
+
+@app.api_route("/psacc-login", methods=["GET", "POST"])
+@app.api_route("/psacc-login/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def proxy_psacc_login(request: Request, path: str = "") -> Response:
+    return await _proxy_to_psacc(path, request)
+
+
+@app.api_route("/_dash-{path:path}", methods=["GET", "POST"])
+async def proxy_psacc_dash(path: str, request: Request) -> Response:
+    return await _proxy_to_psacc(f"_dash-{path}", request)
+
+
+@app.api_route("/assets/{path:path}", methods=["GET"])
+async def proxy_psacc_assets(path: str, request: Request) -> Response:
+    return await _proxy_to_psacc(f"assets/{path}", request)
+
+
+@app.api_route("/config{path:path}", methods=["GET", "POST"])
+async def proxy_psacc_config(path: str, request: Request) -> Response:
+    return await _proxy_to_psacc(f"config{path}", request)
 
 
 # --- Static PWA files ---
