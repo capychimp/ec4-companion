@@ -3,7 +3,13 @@ set -e
 
 mkdir -p /app/data/psacc
 
-# Start PSA Car Controller i baggrunden (uden overflødige argumenter, så alle versioner starter rent)
+# På Render Free (512 MB RAM) slår vi Chromium fra, så serveren ikke genstarter pga. RAM.
+# På Hugging Face Spaces (16 GB RAM) forbliver Chromium aktiv til 100% automatisk login.
+if [ -n "${RENDER:-}" ]; then
+  export PLAYWRIGHT_BROWSERS_PATH=/nonexistent
+fi
+
+# Start PSA Car Controller i baggrunden fra det isolerede venv
 if [ -x /opt/psacc-venv/bin/psa-car-controller ]; then
   (
     cd /app/data/psacc
