@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -59,6 +60,31 @@ class VehicleController:
             except json.JSONDecodeError:
                 return {"raw": raw}
 
+    @staticmethod
+    def _safe_int(val: Any, default: int = 0) -> int:
+        if val is None or val == "":
+            return default
+        try:
+            return int(round(float(val)))
+        except (ValueError, TypeError):
+            return default
+
+    @staticmethod
+    def _parse_iso_duration_min(val: Any) -> int:
+        """Konverterer Stellantis ISO-8601 varighed (f.eks. 'PT2H25M', 'PT45M', 'PT0S') til minutter."""
+        if val is None or val == "":
+            return 0
+        if isinstance(val, (int, float)):
+            return int(round(val))
+        s = str(val).strip().upper()
+        if s.isdigit():
+            return int(s)
+        m = re.match(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", s)
+        if not m:
+            return 0
+        days, hours, mins, secs = (int(x) if x else 0 for x in m.groups())
+        return days * 1440 + hours * 60 + mins + (1 if secs >= 30 else 0)
+
     def _parse_psacc_status(self, raw: dict[str, Any], settings: AppSettings) -> dict[str, Any]:
         """Normaliserer PSA Car Controller / Stellantis Connected Car v4 JSON til appens format."""
         energies = raw.get("energy") or []
@@ -73,19 +99,23 @@ class VehicleController:
         last_pos = raw.get("last_position") or {}
         coords = (last_pos.get("geometry") or {}).get("coordinates") or []
 
-        soc = int(electric.get("level") or 0)
-        autonomy = int(electric.get("autonomy") or 0)
+        soc = self._safe_int(electric.get("level"), 0)
+        autonomy = self._safe_int(electric.get("autonomy"), 0)
         charging_status = str(charging.get("status") or "Disconnected")
         plugged = bool(charging.get("plugged", charging_status != "Disconnected"))
-        rate_kmh = int(charging.get("charging_rate") or 0)
-        # Groft estimat af kW ud fra km/t (~6 km/kWh)
+        rate_kmh = self._safe_int(charging.get("charging_rate"), 0)
         est_kw = round(rate_kmh / 6.0, 1) if charging_status.lower() == "inprogress" else 0.0
 
         locked_states = doors.get("locked_states") or []
         is_locked = "Locked" in locked_states or (len(locked_states) > 0 and "Unlocked" not in locked_states)
 
-        lat = coords[1] if len(coords) >= 2 else None
-        lon = coords[0] if len(coords) >= 2 else None
+        lat = lon = None
+        if len(coords) >= 2:
+            try:
+                lat = float(coords[1])
+                lon = float(coords[0])
+            except (ValueError, TypeError):
+                lat = lon = None
 
         return {
             "mode": "psacc",
@@ -98,7 +128,7 @@ class VehicleController:
             "plugged": plugged,
             "charging_rate_kmh": rate_kmh,
             "charging_power_kw": est_kw,
-            "remaining_time_min": int(charging.get("remaining_time") or 0),
+            "remaining_time_min": self._parse_iso_duration_min(charging.get("remaining_time")),
             "charge_limit_pct": settings.target_soc_default,
             "delayed_charge_hour": 0,
             "delayed_charge_minute": 0,
@@ -106,12 +136,12 @@ class VehicleController:
             "target_temp_c": 21,
             "cabin_temp_c": None,
             "locked": is_locked,
-            "odometer_km": int(odometer.get("mileage") or 0),
+            "odometer_km": self._safe_int(odometer.get("mileage"), 0),
             "battery_12v_pct": (raw.get("battery") or {}).get("voltage"),
             "location": {
                 "lat": lat,
                 "lon": lon,
-                "label": f"{lat:.4f}, {lon:.4f}" if lat and lon else "Ukendt position",
+                "label": f"{lat:.4f}, {lon:.4f}" if lat is not None and lon is not None else "Ukendt position",
             },
             "updated_at": electric.get("updated_at") or datetime.now().isoformat(timespec="seconds"),
             "wakeup_cooldown_remaining_sec": self._wakeup_remaining_cooldown(settings),
