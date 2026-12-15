@@ -32,7 +32,11 @@ async function api(path, options = {}) {
 
 function formatTime(isoStr) {
   if (!isoStr) return '--';
-  const d = new Date(isoStr);
+  let normalized = String(isoStr).trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(normalized) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized)) {
+    normalized += 'Z';
+  }
+  const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return isoStr.slice(11, 16) || isoStr;
   return d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
 }
@@ -149,8 +153,8 @@ function renderStatus(s) {
   }
 }
 
-async function refreshStatus() {
-  const s = await api('/api/status?from_cache=1');
+async function refreshStatus(fromCache = true) {
+  const s = await api(`/api/status?from_cache=${fromCache ? 1 : 0}`);
   renderStatus(s);
 }
 
@@ -240,10 +244,13 @@ $('btnSaveClimateSchedules').addEventListener('click', async () => {
 // --- Remote Actions ---
 $('btnWakeup').addEventListener('click', async () => {
   try {
+    await refreshStatus(false);
     const res = await api('/api/wakeup', { method: 'POST' });
     showToast(res.message);
     await refreshLog();
-    setTimeout(refreshStatus, 4000);
+    if (res.ok) {
+      setTimeout(() => refreshStatus(false), 6000);
+    }
   } catch (err) {
     showToast(err.message);
   }
@@ -632,7 +639,8 @@ async function init() {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
   await loadSettings();
-  await Promise.all([refreshStatus(), refreshLog(), loadPricesAndPlan(), loadClimateSchedules()]);
+  await Promise.all([refreshStatus(false), refreshLog(), loadPricesAndPlan(), loadClimateSchedules()]);
+  setInterval(() => refreshStatus(true), 60000);
 }
 
 init();
