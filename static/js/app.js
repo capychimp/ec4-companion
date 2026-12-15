@@ -139,8 +139,10 @@ function renderStatus(s) {
   }
 
   const btnLock = $('btnLockToggle');
-  btnLock.classList.toggle('active-lock', !!s.locked);
-  $('lockState').textContent = s.locked ? 'Låst · tryk for oplås' : 'Ulåst · tryk for lås';
+  if (btnLock) {
+    btnLock.classList.toggle('active-lock', !!s.locked);
+    $('lockState').textContent = s.locked ? 'Låst · tryk for oplås' : 'Ulåst · tryk for lås';
+  }
 
   if (s.error) {
     showToast(s.error);
@@ -298,43 +300,49 @@ $('btnChargeToggle').addEventListener('click', async () => {
   }
 });
 
-$('btnLockToggle').addEventListener('click', async () => {
-  const nextLock = !state.status?.locked;
-  try {
-    const res = await api('/api/doors/lock', {
-      method: 'POST',
-      body: JSON.stringify({ active: nextLock }),
-    });
-    showToast(res.message);
-    if (res.ok && state.status) {
-      state.status.locked = nextLock;
-      renderStatus(state.status);
+if ($('btnLockToggle')) {
+  $('btnLockToggle').addEventListener('click', async () => {
+    const nextLock = !state.status?.locked;
+    try {
+      const res = await api('/api/doors/lock', {
+        method: 'POST',
+        body: JSON.stringify({ active: nextLock }),
+      });
+      showToast(res.message);
+      if (res.ok && state.status) {
+        state.status.locked = nextLock;
+        renderStatus(state.status);
+      }
+      await refreshLog();
+    } catch (err) {
+      showToast(err.message);
     }
-    await refreshLog();
-  } catch (err) {
-    showToast(err.message);
-  }
-});
+  });
+}
 
-$('btnLights').addEventListener('click', async () => {
-  try {
-    const res = await api('/api/lights', { method: 'POST' });
-    showToast(res.message);
-    await refreshLog();
-  } catch (err) {
-    showToast(err.message);
-  }
-});
+if ($('btnLights')) {
+  $('btnLights').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/lights', { method: 'POST' });
+      showToast(res.message);
+      await refreshLog();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
 
-$('btnHorn').addEventListener('click', async () => {
-  try {
-    const res = await api('/api/horn', { method: 'POST' });
-    showToast(res.message);
-    await refreshLog();
-  } catch (err) {
-    showToast(err.message);
-  }
-});
+if ($('btnHorn')) {
+  $('btnHorn').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/horn', { method: 'POST' });
+      showToast(res.message);
+      await refreshLog();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
 
 // --- Smart Charging & Elpriser ---
 function renderPriceChart(priceData, selectedHours = []) {

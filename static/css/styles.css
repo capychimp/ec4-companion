@@ -930,6 +930,10 @@ html, body {
     grid-template-columns: repeat(4, 1fr);
   }
 
+  .controls-grid-3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(4, 1fr);
   }
