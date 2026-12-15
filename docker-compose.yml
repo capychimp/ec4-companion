@@ -1,0 +1,25 @@
+services:
+  psacc:
+    image: flobz/psa_car_controller:latest
+    container_name: ec4-psacc
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./psacc-config:/config
+
+  ec4-app:
+    build: .
+    container_name: ec4-companion
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - EC4_MODE=${EC4_MODE:-demo}
+      - PSACC_URL=http://psacc:5000
+      - EC4_VIN=${EC4_VIN:-VR7BCZKXCME012345}
+      - EC4_PRICE_AREA=${EC4_PRICE_AREA:-DK2}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - psacc

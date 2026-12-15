@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ec4-companion
+    runtime: docker
+    plan: free
+    envVars:
+      - key: EC4_MODE
+        value: demo
+      - key: PSACC_URL
+        value: http://127.0.0.1:5000
+      - key: EC4_PRICE_AREA
+        value: DK2

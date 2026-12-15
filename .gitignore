@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+data/
+psacc-config/
+.DS_Store

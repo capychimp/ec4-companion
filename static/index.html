@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ë-C4 Companion – Citroën ë-C4 Styring & Smart Opladning</title>
+  <meta name="description" content="Mobilvenlig web-app til Citroën ë-C4: batteristatus, fjernstyret forvarmning, smart opladning efter danske elpriser og kørebog." />
+  <meta name="theme-color" content="#0077B6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/img/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="/static/img/icon.svg" alt="ë-C4 ikon" />
+        <div>
+          <h1 class="brand-title" id="carNameHeading">Min Citroën ë-C4</h1>
+          <div class="brand-sub" id="carVinSub">Indlæser...</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="status-pill demo" id="connectionPill">
+          <span class="status-dot"></span>
+          <span id="connectionLabel">Demo</span>
+        </span>
+        <button class="icon-btn" id="btnWakeup" title="Væk bilen og hent frisk status">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span>Opdater</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Desktop Navigation -->
+    <nav class="desktop-nav" aria-label="Hovednavigation">
+      <button class="active" data-tab="overview">Oversigt</button>
+      <button data-tab="charging">Opladning &amp; Elpriser</button>
+      <button data-tab="trips">Kørebog</button>
+      <button data-tab="settings">Forbindelse</button>
+    </nav>
+
+    <!-- TAB 1: OVERSIGT -->
+    <main>
+      <section class="view active" id="view-overview">
+        <article class="card hero-card">
+          <div class="hero-visual">
+            <img src="/static/img/ec4-hero.jpg" alt="Citroën ë-C4" />
+            <div class="hero-overlay-badges">
+              <span class="chip" id="heroChargeChip">Tilsluttet · Klar</span>
+              <span class="chip" id="heroClimateChip" style="display:none;">Forvarmer · 21°C</span>
+            </div>
+          </div>
+          <div class="hero-body">
+            <div class="battery-row">
+              <div>
+                <span class="soc-big tabular" id="socValue">--</span><span class="soc-unit">%</span>
+              </div>
+              <div class="range-block">
+                <div class="range-value tabular" id="rangeValue">-- km</div>
+                <div class="range-label" id="chargeDetailLabel">Estimeret rækkevidde</div>
+              </div>
+            </div>
+            <div class="battery-track" aria-label="Batteriniveau">
+              <div class="battery-fill" id="batteryFill" style="width: 0%"></div>
+              <div class="battery-limit-marker" id="batteryLimitMarker" style="left: 80%" title="Ladegrænse"></div>
+            </div>
+            <div class="hero-meta-strip">
+              <div class="meta-item">
+                <span class="meta-label">Kilometerstand</span>
+                <span class="meta-val tabular" id="odometerValue">-- km</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Position</span>
+                <span class="meta-val" id="locationValue">--</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Sidst opdateret</span>
+                <span class="meta-val tabular" id="updatedAtValue">--</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Fjernstyring -->
+        <div class="controls-grid">
+          <button class="control-tile" id="btnClimate">
+            <div class="tile-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+            </div>
+            <div>
+              <div class="tile-title">Forvarmning</div>
+              <div class="tile-state" id="climateState">Slukket · 21°C</div>
+            </div>
+          </button>
+
+          <button class="control-tile" id="btnChargeToggle">
+            <div class="tile-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
+            <div>
+              <div class="tile-title">Opladning</div>
+              <div class="tile-state" id="chargeState">Klar til start</div>
+            </div>
+          </button>
+
+          <button class="control-tile" id="btnLockToggle">
+            <div class="tile-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div>
+              <div class="tile-title">Døre</div>
+              <div class="tile-state" id="lockState">Låst</div>
+            </div>
+          </button>
+
+          <button class="control-tile" id="btnGoSmartCharge">
+            <div class="tile-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div>
+              <div class="tile-title">Elpris-ladning</div>
+              <div class="tile-state" id="currentPriceTile">Henter elpris...</div>
+            </div>
+          </button>
+        </div>
+
+        <!-- Find bil (Blinklys & Horn) -->
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Find bilen på parkeringspladsen</h2>
+            <span class="card-subtitle">Stellantis Remote</span>
+          </div>
+          <div class="utility-row">
+            <button class="btn" id="btnLights">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+              Blinklys (10 sek.)
+            </button>
+            <button class="btn" id="btnHorn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              Horn (2 dyt)
+            </button>
+          </div>
+        </article>
+
+        <!-- Aktivitetslog -->
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Seneste kommandoer</h2>
+            <span class="card-subtitle">Log</span>
+          </div>
+          <div class="list" id="commandLogList">
+            <div class="list-sub">Ingen kommandoer endnu.</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 2: OPLADNING & ELPRISER -->
+      <section class="view" id="view-charging">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Smart opladning efter danske elpriser</h2>
+              <div class="card-subtitle" id="priceSourceLabel">Henter priser fra Energi Data Service...</div>
+            </div>
+            <span class="badge" id="priceAreaBadge">DK2</span>
+          </div>
+
+          <div class="planner-controls">
+            <div class="field">
+              <label for="targetSocSlider">Ladegrænse: <strong class="tabular" id="targetSocLabel">80%</strong></label>
+              <input type="range" id="targetSocSlider" min="50" max="100" step="5" value="80" />
+            </div>
+            <div class="field">
+              <label for="departureTimeInput">Bilen skal være klar kl.</label>
+              <input type="time" id="departureTimeInput" value="07:00" />
+            </div>
+          </div>
+
+          <div class="plan-summary" id="planSummaryBox">
+            <div>
+              <div class="plan-metric-label">Anbefalet vindue</div>
+              <div class="plan-metric-val tabular" id="planWindow">--:--</div>
+            </div>
+            <div>
+              <div class="plan-metric-label">Estimeret pris</div>
+              <div class="plan-metric-val tabular" id="planCost">-- kr</div>
+            </div>
+            <div>
+              <div class="plan-metric-label">Besparelse vs. nu</div>
+              <div class="plan-metric-val tabular savings-text" id="planSavings">-- kr</div>
+            </div>
+          </div>
+
+          <div class="price-chart-wrap">
+            <div class="price-chart" id="priceChart" aria-label="Timepriser for strøm"></div>
+          </div>
+
+          <button class="btn btn-primary btn-full" id="btnApplySmartPlan">
+            Send anbefalet ladeplan til bilen
+          </button>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Manuel ladegrænse</h2>
+            <span class="card-subtitle">Stop automatisk ved ønsket %</span>
+          </div>
+          <div class="utility-row">
+            <button class="btn" data-quick-limit="80">Hverdag (80%)</button>
+            <button class="btn" data-quick-limit="100">Langtur (100%)</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 3: KØREBOG -->
+      <section class="view" id="view-trips">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Kørt i alt</div>
+            <div class="kpi-val tabular" id="kpiTotalKm">-- km</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Gns. forbrug</div>
+            <div class="kpi-val tabular" id="kpiAvgCons">-- kWh/100</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Gns. elpris</div>
+            <div class="kpi-val tabular" id="kpiAvgPrice">-- kr/kWh</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Est. pris pr. km</div>
+            <div class="kpi-val tabular" id="kpiCostKm">-- kr/km</div>
+          </div>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Historik</h2>
+            <div class="segmented">
+              <button class="active" data-log-view="trips">Ture</button>
+              <button data-log-view="charges">Opladninger</button>
+            </div>
+          </div>
+          <div class="list" id="tripsList"></div>
+          <div class="list" id="chargesList" style="display:none;"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Tilføj tur manuelt</h2>
+            <span class="card-subtitle">Kørebog</span>
+          </div>
+          <form id="addTripForm" class="form-grid">
+            <div class="field">
+              <label for="tripFrom">Fra</label>
+              <input type="text" id="tripFrom" placeholder="F.eks. Roskilde" required />
+            </div>
+            <div class="field">
+              <label for="tripTo">Til</label>
+              <input type="text" id="tripTo" placeholder="F.eks. København" required />
+            </div>
+            <div class="field">
+              <label for="tripKm">Distance (km)</label>
+              <input type="number" id="tripKm" step="0.1" min="0.5" placeholder="32.5" required />
+            </div>
+            <div class="field">
+              <label for="tripKwh">Forbrug (kWh)</label>
+              <input type="number" id="tripKwh" step="0.1" min="0.1" placeholder="5.4" required />
+            </div>
+            <div class="field">
+              <label for="tripCategory">Kategori</label>
+              <select id="tripCategory">
+                <option value="Privat">Privat</option>
+                <option value="Erhverv">Erhverv</option>
+              </select>
+            </div>
+            <div class="field" style="justify-content: flex-end;">
+              <button type="submit" class="btn btn-dark">Gem tur i kørebog</button>
+            </div>
+          </form>
+        </article>
+      </section>
+
+      <!-- TAB 4: FORBINDELSE & INDSTILLINGER -->
+      <section class="view" id="view-settings">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Forbindelse til Citroën ë-C4</h2>
+              <div class="card-subtitle">Skift mellem Demo og din rigtige bil via Stellantis Cloud</div>
+            </div>
+          </div>
+
+          <form id="settingsForm" class="form-grid">
+            <div class="field">
+              <label for="setMode">Tilstand</label>
+              <select id="setMode">
+                <option value="demo">Demo-tilstand (simuleret ë-C4)</option>
+                <option value="psacc">Stellantis Cloud (via PSA Car Controller)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setCarName">Bilens navn</label>
+              <input type="text" id="setCarName" />
+            </div>
+            <div class="field">
+              <label for="setPsaccUrl">PSA Car Controller URL</label>
+              <input type="text" id="setPsaccUrl" placeholder="http://localhost:5000" />
+            </div>
+            <div class="field">
+              <label for="setVin">Stelnummer (VIN)</label>
+              <input type="text" id="setVin" placeholder="VR7..." />
+            </div>
+            <div class="field">
+              <label for="setPriceArea">Dansk elprisområde</label>
+              <select id="setPriceArea">
+                <option value="DK1">DK1 – Jylland &amp; Fyn</option>
+                <option value="DK2">DK2 – Sjælland &amp; Øerne</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="setChargerPower">Hjemmelader effekt (kW)</label>
+              <input type="number" id="setChargerPower" step="0.1" min="1.4" max="22" />
+            </div>
+            <div class="field">
+              <label for="setBatteryCap">Anvendelig batterikapacitet (kWh)</label>
+              <input type="number" id="setBatteryCap" step="0.1" min="20" max="100" />
+            </div>
+            <div class="field">
+              <label for="setTariff">Elafgift + nettarif ekskl. moms (kr/kWh)</label>
+              <input type="number" id="setTariff" step="0.05" min="0" max="5" />
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
+              <label class="checkbox-row">
+                <input type="checkbox" id="setIncludeVat" />
+                <span>Vis elpriser inkl. afgifter, nettarif og 25% moms</span>
+              </label>
+            </div>
+            <div class="utility-row" style="grid-column: 1 / -1;">
+              <button type="button" class="btn" id="btnDiscoverVin">Hent VIN fra PSACC</button>
+              <button type="submit" class="btn btn-primary">Gem indstillinger</button>
+            </div>
+          </form>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Log ind med MyCitroën (uden terminal)</h2>
+            <span class="card-subtitle">Stellantis OAuth + SMS</span>
+          </div>
+          <p class="list-sub" style="margin-top:0; line-height:1.6;">
+            For at forbinde til din rigtige Citroën ë-C4 skal du logge ind én gang med din <strong>MyCitroën-konto</strong> (e-mail, adgangskode, SMS-kode og din 4-cifrede MyCitroën PIN):
+          </p>
+          <a class="btn btn-dark btn-full" href="/psacc-login/" target="_blank" rel="noopener" style="text-decoration:none; margin: 10px 0 12px;">
+            Åbn MyCitroën-login direkte i appen
+          </a>
+          <p class="list-sub" style="margin-bottom:0;">
+            Når du er logget ind, vælg <strong>Stellantis Cloud</strong> herover, klik <strong>Hent VIN fra PSACC</strong> og tryk <strong>Gem indstillinger</strong>.
+          </p>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Mobilnavigation">
+    <button class="active" data-tab="overview">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+      <span>Oversigt</span>
+    </button>
+    <button data-tab="charging">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span>Opladning</span>
+    </button>
+    <button data-tab="trips">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+      <span>Kørebog</span>
+    </button>
+    <button data-tab="settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Forbindelse</span>
+    </button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
