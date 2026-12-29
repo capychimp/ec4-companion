@@ -402,6 +402,25 @@ async def proxy_psacc_otp(path: str, request: Request) -> Response:
     return await _proxy_to_psacc(f"otp{path}", request)
 
 
+# --- AFIR Live Charger Availability (Vejdirektoratet Dataudveksleren + Eco-Movement) ---
+@app.get("/api/chargers/afir-status")
+async def afir_status() -> dict[str, Any]:
+    from .afir_chargers import afir_hub
+    return afir_hub.status_summary()
+
+
+@app.get("/api/chargers/availability")
+async def charger_availability(
+    lat: float,
+    lon: float,
+    radius_km: float = 1.5,
+    min_kw: int = 0,
+    operator: str = "",
+) -> dict[str, Any]:
+    from .afir_chargers import afir_hub
+    return afir_hub.query_availability(lat=lat, lon=lon, radius_km=radius_km, min_kw=min_kw, operator=operator)
+
+
 # --- Static PWA files ---
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 

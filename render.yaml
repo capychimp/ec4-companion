@@ -10,3 +10,13 @@ services:
         value: http://127.0.0.1:5000
       - key: EC4_PRICE_AREA
         value: DK2
+      - key: ECO_MOVEMENT_TOKEN
+        sync: false
+      - key: AFIR_STATIC_URLS
+        sync: false
+      - key: AFIR_DYNAMIC_URLS
+        sync: false
+      - key: VD_USERNAME
+        sync: false
+      - key: VD_PASSWORD
+        sync: false
